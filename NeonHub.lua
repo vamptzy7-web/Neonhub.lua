@@ -1,650 +1,454 @@
---[[
-    NEON HUB
-    Engine: Roblox Studio
-    Language: Luau
-    Type: LocalScript
-    Location: StarterPlayer > StarterPlayerScripts
-
-    Menu dark/neon com controles locais.
-]]
-
+-- NEON HUB - LocalScript para Roblox Studio
+-- Instale em StarterPlayer > StarterPlayerScripts.
+-- RightShift abre/fecha no PC; o botao flutuante funciona no celular.
+-- Movimento e local e pode ser sobrescrito pelo servidor do jogo.
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
-local Lighting = game:GetService("Lighting")
 local RunService = game:GetService("RunService")
-
+local Lighting = game:GetService("Lighting")
+local StarterGui = game:GetService("StarterGui")
 local player = Players.LocalPlayer
-local camera = workspace.CurrentCamera
+local playerGui = player:WaitForChild("PlayerGui")
+local previous = playerGui:FindFirstChild("NEON_HUB")
+if previous then previous:Destroy() end
 
-local settings = {
-    FOV = 70,
-    Brightness = Lighting.Brightness,
-    WalkSpeed = 16,
-    JumpPower = 50,
-    Crosshair = false,
-    FPSCounter = false,
-    Coordinates = false,
-    FullBright = false,
-    Sprint = false,
-    CameraShake = false,
-    ShowClock = false,
-    LowGraphics = false,
-    MenuOpen = true
+local rgb, udim, offset, V2 = Color3.fromRGB, UDim2.new, UDim2.fromOffset, Vector2.new
+local PURPLE, BLUE, GREEN = rgb(180,70,255), rgb(40,160,255), rgb(40,255,130)
+local WHITE = Color3.new(1,1,1)
+local defaults = {
+    crosshair = true, centerDot = true, crosshairSize = 12, crosshairColor = PURPLE,
+    hideCrosshairOnMenu = false, crosshairOpacity = 0, crosshairOutline = true,
+    showFPS = true, showClock = true, showCoordinates = true,
+    showHealth = true, showName = true, brightness = 2, fullBright = false, shadows = true,
+    walkSpeed = 16, jumpPower = 50, sprint = false, autoRotate = true,
+    cameraFOV = 70, zoom = 12, sensitivity = 1, firstPerson = false, shiftLock = false,
+    lowGraphics = false, particles = true, trails = true,
+    postEffects = true, removeAtmosphere = false,
+    compact = false, transparency = 0, neonBorder = true, theme = "Roxo", menuScale = 1,
+    notifications = true, draggable = true, keybind = true,
 }
-
-local gui = Instance.new("ScreenGui")
-gui.Name = "NeonHub"
-gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
-
-local main = Instance.new("Frame")
-main.Size = UDim2.fromOffset(620, 420)
-main.Position = UDim2.new(0.5, -310, 0.5, -210)
-main.BackgroundColor3 = Color3.fromRGB(15, 15, 22)
-main.BorderSizePixel = 0
-main.Parent = gui
-
-local corner = Instance.new("UICorner")
-corner.CornerRadius = UDim.new(0, 12)
-corner.Parent = main
-
-local stroke = Instance.new("UIStroke")
-stroke.Color = Color3.fromRGB(155, 70, 255)
-stroke.Thickness = 2
-stroke.Parent = main
-
-local header = Instance.new("TextLabel")
-header.Size = UDim2.new(1, 0, 0, 48)
-header.BackgroundColor3 = Color3.fromRGB(25, 20, 38)
-header.Text = "NEON HUB  |  UNIVERSAL UTILITY"
-header.TextColor3 = Color3.fromRGB(200, 150, 255)
-header.Font = Enum.Font.GothamBold
-header.TextSize = 17
-header.Parent = main
-
-local headerCorner = Instance.new("UICorner")
-headerCorner.CornerRadius = UDim.new(0, 12)
-headerCorner.Parent = header
-
-local tabs = {
-    "Combat", "Visuals", "Movement", "Camera",
-    "Performance", "Appearance", "Configs", "Settings"
-}
-
-local selectedTab = "Combat"
-local tabButtons = {}
-local content = Instance.new("ScrollingFrame")
-content.Position = UDim2.fromOffset(155, 62)
-content.Size = UDim2.new(1, -170, 1, -75)
-content.BackgroundColor3 = Color3.fromRGB(20, 20, 29)
-content.BorderSizePixel = 0
-content.ScrollBarThickness = 4
-content.ScrollBarImageColor3 = Color3.fromRGB(155, 70, 255)
-content.CanvasSize = UDim2.new(0, 0, 0, 0)
-content.Parent = main
-
-local contentLayout = Instance.new("UIListLayout")
-contentLayout.Padding = UDim.new(0, 7)
-contentLayout.Parent = content
-
-local contentPadding = Instance.new("UIPadding")
-contentPadding.PaddingTop = UDim.new(0, 10)
-contentPadding.PaddingLeft = UDim.new(0, 10)
-contentPadding.PaddingRight = UDim.new(0, 10)
-contentPadding.Parent = content
-
-contentLayout:GetPropertyChangedSignal("AbsoluteContentSize"):Connect(function()
-    content.CanvasSize = UDim2.new(0, 0, 0, contentLayout.AbsoluteContentSize.Y + 20)
-end)
-
-local sidebar = Instance.new("Frame")
-sidebar.Position = UDim2.fromOffset(10, 62)
-sidebar.Size = UDim2.new(0, 135, 1, -75)
-sidebar.BackgroundTransparency = 1
-sidebar.Parent = main
-
-local sideLayout = Instance.new("UIListLayout")
-sideLayout.Padding = UDim.new(0, 7)
-sideLayout.Parent = sidebar
-
-local function makeButton(parent, text, callback)
-    local button = Instance.new("TextButton")
-    button.Size = UDim2.new(1, 0, 0, 35)
-    button.BackgroundColor3 = Color3.fromRGB(35, 28, 48)
-    button.Text = text
-    button.TextColor3 = Color3.fromRGB(230, 220, 245)
-    button.Font = Enum.Font.Gotham
-    button.TextSize = 12
-    button.BorderSizePixel = 0
-    button.Parent = parent
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 7)
-    c.Parent = button
-
-    button.MouseButton1Click:Connect(callback)
-    return button
+local settings = table.clone(defaults)
+local savedConfig, activeSlider, dragStart, startPos
+local menuOpen = true
+local connections = {}
+local originals = {}
+local originalBrightness, originalShadows = Lighting.Brightness, Lighting.GlobalShadows
+local function connect(signal, callback)
+    table.insert(connections, signal:Connect(callback))
+end
+local function notify(message)
+    if not settings.notifications then return end
+    pcall(StarterGui.SetCore, StarterGui, "SendNotification",
+        {Title = "NEON HUB", Text = message, Duration = 2})
 end
 
-local function clearContent()
-    for _, item in ipairs(content:GetChildren()) do
-        if item:IsA("GuiObject") and item ~= contentLayout and item ~= contentPadding then
-            item:Destroy()
-        end
-    end
+local function getPart(className)
+    local char = player.Character
+    return char and char:FindFirstChildOfClass(className)
 end
-
-local function addToggle(name, defaultValue, callback)
-    local enabled = defaultValue or false
-
-    local button = makeButton(content, name .. ": " .. (enabled and "ON" or "OFF"), function()
-        enabled = not enabled
-        button.Text = name .. ": " .. (enabled and "ON" or "OFF")
-        button.BackgroundColor3 = enabled
-            and Color3.fromRGB(85, 40, 130)
-            or Color3.fromRGB(35, 28, 48)
-
-        if callback then
-            callback(enabled)
-        end
-    end)
-
-    button.BackgroundColor3 = enabled
-        and Color3.fromRGB(85, 40, 130)
-        or Color3.fromRGB(35, 28, 48)
+local function getRoot()
+    local char = player.Character
+    return char and char:FindFirstChild("HumanoidRootPart")
 end
-
-local function addAction(name, callback)
-    makeButton(content, name, callback)
-end
-
-local function addSlider(name, minValue, maxValue, defaultValue, callback)
-    local container = Instance.new("Frame")
-    container.Size = UDim2.new(1, 0, 0, 62)
-    container.BackgroundColor3 = Color3.fromRGB(35, 28, 48)
-    container.Parent = content
-
-    local c = Instance.new("UICorner")
-    c.CornerRadius = UDim.new(0, 7)
-    c.Parent = container
-
-    local label = Instance.new("TextLabel")
-    label.Size = UDim2.new(1, -15, 0, 25)
-    label.Position = UDim2.fromOffset(10, 3)
-    label.BackgroundTransparency = 1
-    label.TextColor3 = Color3.new(1, 1, 1)
-    label.TextXAlignment = Enum.TextXAlignment.Left
-    label.Font = Enum.Font.Gotham
-    label.TextSize = 12
-    label.Text = name .. ": " .. defaultValue
-    label.Parent = container
-
-    local slider = Instance.new("TextButton")
-    slider.Position = UDim2.fromOffset(10, 34)
-    slider.Size = UDim2.new(1, -20, 0, 17)
-    slider.BackgroundColor3 = Color3.fromRGB(80, 60, 100)
-    slider.Text = ""
-    slider.Parent = container
-
-    local fill = Instance.new("Frame")
-    fill.Size = UDim2.new((defaultValue - minValue) / (maxValue - minValue), 0, 1, 0)
-    fill.BackgroundColor3 = Color3.fromRGB(170, 90, 255)
-    fill.Parent = slider
-
-    local dragging = false
-
-    local function update(x)
-        local percent = math.clamp(
-            (x - slider.AbsolutePosition.X) / slider.AbsoluteSize.X,
-            0, 1
-        )
-        local value = math.floor(minValue + (maxValue - minValue) * percent)
-        fill.Size = UDim2.new(percent, 0, 1, 0)
-        label.Text = name .. ": " .. value
-        callback(value)
-    end
-
-    slider.MouseButton1Down:Connect(function()
-        dragging = true
-        update(UIS:GetMouseLocation().X)
-    end)
-
-    UIS.InputChanged:Connect(function(input)
-        if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-            update(input.Position.X)
-        end
-    end)
-
-    UIS.InputEnded:Connect(function(input)
-        if input.UserInputType == Enum.UserInputType.MouseButton1 then
-            dragging = false
-        end
-    end)
-end
-
-local crosshairGui = Instance.new("TextLabel")
-crosshairGui.Size = UDim2.fromOffset(40, 40)
-crosshairGui.Position = UDim2.new(0.5, -20, 0.5, -20)
-crosshairGui.BackgroundTransparency = 1
-crosshairGui.Text = "+"
-crosshairGui.TextColor3 = Color3.fromRGB(190, 100, 255)
-crosshairGui.TextSize = 28
-crosshairGui.Visible = false
-crosshairGui.Parent = gui
-
-local fpsLabel = Instance.new("TextLabel")
-fpsLabel.Size = UDim2.fromOffset(150, 25)
-fpsLabel.Position = UDim2.fromOffset(10, 10)
-fpsLabel.BackgroundTransparency = 1
-fpsLabel.TextColor3 = Color3.new(1, 1, 1)
-fpsLabel.TextXAlignment = Enum.TextXAlignment.Left
-fpsLabel.Font = Enum.Font.GothamBold
-fpsLabel.TextSize = 13
-fpsLabel.Visible = false
-fpsLabel.Parent = gui
-
-local coordinateLabel = Instance.new("TextLabel")
-coordinateLabel.Size = UDim2.fromOffset(220, 25)
-coordinateLabel.Position = UDim2.new(0, 10, 0, 38)
-coordinateLabel.BackgroundTransparency = 1
-coordinateLabel.TextColor3 = Color3.new(1, 1, 1)
-coordinateLabel.TextXAlignment = Enum.TextXAlignment.Left
-coordinateLabel.Font = Enum.Font.Gotham
-coordinateLabel.TextSize = 12
-coordinateLabel.Visible = false
-coordinateLabel.Parent = gui
-
-local clockLabel = Instance.new("TextLabel")
-clockLabel.Size = UDim2.fromOffset(150, 25)
-clockLabel.Position = UDim2.new(1, -160, 0, 10)
-clockLabel.BackgroundTransparency = 1
-clockLabel.TextColor3 = Color3.new(1, 1, 1)
-clockLabel.Font = Enum.Font.Gotham
-clockLabel.TextSize = 13
-clockLabel.Visible = false
-clockLabel.Parent = gui
-
 local function applyMovement()
-    local character = player.Character
-    local humanoid = character and character:FindFirstChildOfClass("Humanoid")
-    if humanoid then
-        humanoid.WalkSpeed = settings.Sprint and 26 or settings.WalkSpeed
-        humanoid.JumpPower = settings.JumpPower
+    local hum = getPart("Humanoid")
+    if not hum then return end
+    hum.UseJumpPower = true
+    hum.WalkSpeed = settings.walkSpeed * (settings.sprint and 1.5 or 1)
+    hum.JumpPower = settings.jumpPower
+    hum.AutoRotate = settings.autoRotate
+end
+local function applyCamera()
+    local camera = workspace.CurrentCamera
+    if camera then camera.FieldOfView = settings.cameraFOV end
+    player.CameraMinZoomDistance = 0.5
+    player.CameraMaxZoomDistance = settings.firstPerson and 0.5 or settings.zoom
+    UIS.MouseDeltaSensitivity = settings.sensitivity
+    if not settings.shiftLock then UIS.MouseBehavior = Enum.MouseBehavior.Default end
+end
+
+local function applyLight()
+    Lighting.Brightness = settings.fullBright and 3 or settings.brightness
+end
+-- guarda o valor original na primeira alteracao
+local function override(obj, prop, active, value)
+    originals[obj] = originals[obj] or {}
+    if originals[obj][prop] == nil then originals[obj][prop] = obj[prop] end
+    if active then
+        obj[prop] = value
+    else
+        obj[prop] = originals[obj][prop]
     end
 end
-
-player.CharacterAdded:Connect(function()
-    task.wait(1)
-    applyMovement()
-end)
-
-local pages = {}
-
-pages.Combat = function()
-    addToggle("Crosshair", false, function(v)
-        crosshairGui.Visible = v
-    end)
-
-    addSlider("Camera FOV", 50, 110, settings.FOV, function(v)
-        settings.FOV = v
-        camera.FieldOfView = v
-    end)
-
-    addSlider("Mouse Sensitivity", 1, 100, 50, function(v)
-        UIS.MouseDeltaSensitivity = v / 50
-    end)
-
-    addToggle("Practice Hitmarker Display", false, function(v)
-        settings.HitmarkerDisplay = v
-    end)
-
-    addToggle("Aim FOV Ring (visual only)", false, function(v)
-        settings.AimRing = v
-    end)
-
-    addToggle("Target Dummy Practice Mode", false, function(v)
-        settings.DummyPractice = v
-    end)
-
-    addToggle("Training Notifications", true, function(v)
-        settings.TrainingNotifications = v
-    end)
+local function applyGraphics()
+    local low = settings.lowGraphics
+    Lighting.GlobalShadows = settings.shadows and not low
+    for _, obj in ipairs(workspace:GetDescendants()) do
+        if obj:IsA("BasePart") then
+            override(obj, "CastShadow", low, false)
+        elseif obj:IsA("ParticleEmitter") then
+            override(obj, "Enabled", low or not settings.particles, false)
+        elseif obj:IsA("Trail") or obj:IsA("Beam") then
+            override(obj, "Enabled", low or not settings.trails, false)
+        end
+    end
+    for _, obj in ipairs(Lighting:GetChildren()) do
+        if obj:IsA("PostEffect") then
+            override(obj, "Enabled", not settings.postEffects, false)
+        elseif obj:IsA("Atmosphere") then
+            override(obj, "Density", settings.removeAtmosphere, 0)
+        end
+    end
+end
+local function make(className, properties, parent)
+    local object = Instance.new(className)
+    for key, value in pairs(properties) do object[key] = value end
+    object.Parent = parent
+    return object
 end
 
-pages.Visuals = function()
-    addToggle("Show Coordinates", false, function(v)
-        coordinateLabel.Visible = v
-        settings.Coordinates = v
-    end)
+local function corner(object, radius)
+    make("UICorner", {CornerRadius = UDim.new(0, radius or 7)}, object)
+    return object
+end
+local gui = make("ScreenGui", {
+    Name = "NEON_HUB", ResetOnSpawn = false, ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+}, playerGui)
+local main = corner(make("Frame", {
+    Size = udim(0.94,0,0.76,0), Position = udim(0.5,0,0.5,0), AnchorPoint = V2(0.5,0.5),
+    BackgroundColor3 = rgb(15,13,23), BorderSizePixel = 0, Active = true
+}, gui), 12)
+make("UISizeConstraint", {MinSize = V2(300,300), MaxSize = V2(680,520)}, main)
+local border = make("UIStroke", {Color = PURPLE, Thickness = 2}, main)
+local header = corner(make("Frame", {
+    Size = udim(1,0,0,43), BackgroundColor3 = rgb(28,20,40), BorderSizePixel = 0, Active = true
+}, main), 12)
+make("TextLabel", {
+    Size = udim(1,-90,1,0), Position = offset(12,0), BackgroundTransparency = 1,
+    Text = "NEON HUB  /  50 UTILIDADES", TextColor3 = rgb(220,180,255),
+    Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left
+}, header)
+local closeButton = corner(make("TextButton", {
+    Size = offset(35,30), Position = udim(1,-42,0,6), BackgroundColor3 = rgb(130,40,65),
+    Text = "X", TextColor3 = WHITE, Font = Enum.Font.GothamBold, TextSize = 14
+}, header))
 
-    addToggle("Show FPS", false, function(v)
-        fpsLabel.Visible = v
-        settings.FPSCounter = v
-    end)
-
-    addToggle("Show Clock", false, function(v)
-        clockLabel.Visible = v
-        settings.ShowClock = v
-    end)
-
-    addToggle("Crosshair Color Mode", false, function(v)
-        crosshairGui.TextColor3 = v
-            and Color3.fromRGB(255, 80, 180)
-            or Color3.fromRGB(190, 100, 255)
-    end)
-
-    addToggle("Show Own Character Name", false, function(v)
-        settings.ShowOwnName = v
-    end)
-
-    addToggle("Show Own Health", false, function(v)
-        settings.ShowOwnHealth = v
-    end)
+local sidebar = corner(make("Frame", {
+    Size = udim(0,112,1,-52), Position = offset(5,47),
+    BackgroundColor3 = rgb(20,17,29), BorderSizePixel = 0
+}, main), 8)
+make("UIListLayout", {Padding = UDim.new(0,4), SortOrder = Enum.SortOrder.LayoutOrder}, sidebar)
+local content = corner(make("ScrollingFrame", {
+    Size = udim(1,-128,1,-58), Position = offset(123,50), BackgroundColor3 = rgb(19,16,27),
+    BorderSizePixel = 0, ScrollBarThickness = 4, CanvasSize = udim(0,0,0,0),
+    AutomaticCanvasSize = Enum.AutomaticSize.Y
+}, main), 8)
+make("UIPadding", {
+    PaddingTop = UDim.new(0,8), PaddingLeft = UDim.new(0,8),
+    PaddingRight = UDim.new(0,8), PaddingBottom = UDim.new(0,8)
+}, content)
+make("UIListLayout", {Padding = UDim.new(0,7), SortOrder = Enum.SortOrder.LayoutOrder}, content)
+local reopen = corner(make("TextButton", {
+    Size = offset(105,38), Position = udim(0,12,0.5,0), BackgroundColor3 = rgb(100,35,160),
+    Text = "NEON HUB", TextColor3 = WHITE, Font = Enum.Font.GothamBold,
+    TextSize = 13, Visible = false
+}, gui), 10)
+-- Mira visual (nao mira automaticamente em jogadores).
+local crosshair = make("Frame", {
+    Size = offset(1,1), Position = udim(0.5,0,0.5,0), AnchorPoint = V2(0.5,0.5),
+    BackgroundTransparency = 1
+}, gui)
+local crossParts, strokes = {}, {}
+for i = 1, 5 do
+    crossParts[i] = make("Frame", {BorderSizePixel = 0}, crosshair)
+    strokes[i] = make("UIStroke", {Color = Color3.new(0,0,0), Thickness = 1}, crossParts[i])
 end
 
-pages.Movement = function()
-    addSlider("Walk Speed", 8, 32, 16, function(v)
-        settings.WalkSpeed = v
-        applyMovement()
-    end)
-
-    addSlider("Jump Power", 20, 100, 50, function(v)
-        settings.JumpPower = v
-        applyMovement()
-    end)
-
-    addToggle("Sprint", false, function(v)
-        settings.Sprint = v
-        applyMovement()
-    end)
-
-    addToggle("Movement Notifications", true, function(v)
-        settings.MovementNotifications = v
-    end)
-
-    addAction("Reset Movement", function()
-        settings.WalkSpeed = 16
-        settings.JumpPower = 50
-        settings.Sprint = false
-        applyMovement()
-    end)
-
-    addToggle("Auto Rotate Character", true, function(v)
-        local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
-        if hum then hum.AutoRotate = v end
-    end)
+local function updateCrosshair()
+    local n = settings.crosshairSize
+    local specs = {
+        {2, n, -1, -n-3}, {2, n, -1, 3}, {n, 2, -n-3, -1}, {n, 2, 3, -1}, {4, 4, -2, -2}
+    }
+    for i, p in ipairs(crossParts) do
+        local s = specs[i]
+        p.Size, p.Position = offset(s[1], s[2]), offset(s[3], s[4])
+        p.BackgroundColor3 = settings.crosshairColor
+        p.BackgroundTransparency = settings.crosshairOpacity
+        p.Visible = i ~= 5 or settings.centerDot
+        strokes[i].Enabled = settings.crosshairOutline
+    end
+    crosshair.Visible = settings.crosshair and not (settings.hideCrosshairOnMenu and menuOpen)
+end
+local hud = make("TextLabel", {
+    Size = offset(220,100), Position = offset(12,12), BackgroundTransparency = 1,
+    TextColor3 = WHITE, TextStrokeTransparency = 0.35, Font = Enum.Font.GothamBold,
+    TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left,
+    TextYAlignment = Enum.TextYAlignment.Top
+}, gui)
+local function applyTheme(theme)
+    local themes = {
+        Roxo = {PURPLE, rgb(28,20,40)},
+        Azul = {BLUE, rgb(15,30,55)},
+        Verde = {GREEN, rgb(15,45,30)}
+    }
+    settings.theme = theme
+    border.Color, header.BackgroundColor3 = themes[theme][1], themes[theme][2]
 end
 
-pages.Camera = function()
-    addSlider("Camera FOV", 50, 110, settings.FOV, function(v)
-        settings.FOV = v
-        camera.FieldOfView = v
-    end)
-
-    addToggle("First Person", false, function(v)
-        player.CameraMode = v
-            and Enum.CameraMode.LockFirstPerson
-            or Enum.CameraMode.Classic
-    end)
-
-    addToggle("Camera Shake Reduction", false, function(v)
-        settings.CameraShake = v
-    end)
-
-    addToggle("Default Camera Zoom", true, function(v)
-        player.CameraMinZoomDistance = v and 0.5 or 5
-        player.CameraMaxZoomDistance = v and 128 or 20
-    end)
-
-    addAction("Reset Camera", function()
-        camera.FieldOfView = 70
-        player.CameraMode = Enum.CameraMode.Classic
-        player.CameraMinZoomDistance = 0.5
-        player.CameraMaxZoomDistance = 128
-    end)
-
-    addToggle("Camera Focus Lock", false, function(v)
-        settings.CameraFocusLock = v
-    end)
+local function applyMenu()
+    local base = settings.compact and V2(0.82, 0.62) or V2(0.94, 0.76)
+    main.Size = udim(base.X * settings.menuScale, 0, base.Y * settings.menuScale, 0)
+    main.BackgroundTransparency = settings.transparency
+    border.Enabled = settings.neonBorder
+    applyTheme(settings.theme)
+end
+local function applyAll()
+    updateCrosshair(); applyMovement(); applyCamera()
+    applyGraphics(); applyLight(); applyMenu()
+end
+local function addLabel(text)
+    return make("TextLabel", {
+        Size = udim(1,-4,0,25), BackgroundTransparency = 1, Text = text,
+        TextColor3 = rgb(205,190,220), Font = Enum.Font.GothamBold, TextSize = 12,
+        TextXAlignment = Enum.TextXAlignment.Left
+    }, content)
+end
+local function addButton(text, callback)
+    local b = corner(make("TextButton", {
+        Size = udim(1,-4,0,34), BackgroundColor3 = rgb(42,31,58), Text = text,
+        TextColor3 = rgb(240,230,255), Font = Enum.Font.Gotham, TextSize = 12
+    }, content))
+    b.Activated:Connect(callback)
+    return b
 end
 
-pages.Performance = function()
-    addToggle("Full Bright", false, function(v)
-        settings.FullBright = v
-        Lighting.Brightness = v and 3 or settings.Brightness
-        Lighting.GlobalShadows = not v
-    end)
-
-    addToggle("Low Graphics Mode", false, function(v)
-        settings.LowGraphics = v
-        Lighting.GlobalShadows = not v
-    end)
-
-    addToggle("Hide Menu During Gameplay", false, function(v)
-        settings.HideMenu = v
-    end)
-
-    addAction("Restore Lighting", function()
-        Lighting.Brightness = settings.Brightness
-        Lighting.GlobalShadows = true
-        settings.FullBright = false
-    end)
-
-    addAction("Reset FOV", function()
-        settings.FOV = 70
-        camera.FieldOfView = 70
-    end)
-
-    addToggle("Performance HUD", false, function(v)
-        fpsLabel.Visible = v
+local function addToggle(text, key, apply)
+    local b
+    local function label() return text .. ": " .. (settings[key] and "ON" or "OFF") end
+    b = addButton(label(), function()
+        settings[key] = not settings[key]
+        b.Text = label()
+        if apply then apply() end
     end)
 end
-
-pages.Appearance = function()
-    addToggle("Purple Theme", true, function(v)
-        stroke.Color = v
-            and Color3.fromRGB(155, 70, 255)
-            or Color3.fromRGB(50, 180, 255)
-    end)
-
-    addToggle("Compact Menu", false, function(v)
-        main.Size = v
-            and UDim2.fromOffset(520, 350)
-            or UDim2.fromOffset(620, 420)
-    end)
-
-    addToggle("Transparent Menu", false, function(v)
-        main.BackgroundTransparency = v and 0.2 or 0
-    end)
-
-    addToggle("Rounded Interface", true, function(v)
-        corner.CornerRadius = UDim.new(0, v and 12 or 0)
-    end)
-
-    addToggle("Neon Border", true, function(v)
-        stroke.Enabled = v
-    end)
-
-    addAction("Restore Appearance", function()
-        main.Size = UDim2.fromOffset(620, 420)
-        main.BackgroundTransparency = 0
-        stroke.Color = Color3.fromRGB(155, 70, 255)
-        stroke.Enabled = true
-        corner.CornerRadius = UDim.new(0, 12)
-    end)
-end
-
-pages.Configs = function()
-    addAction("Save Session Config", function()
-        settings.SavedFOV = settings.FOV
-        settings.SavedSpeed = settings.WalkSpeed
-        settings.SavedJump = settings.JumpPower
-    end)
-
-    addAction("Load Session Config", function()
-        if settings.SavedFOV then
-            settings.FOV = settings.SavedFOV
-            camera.FieldOfView = settings.SavedFOV
-            settings.WalkSpeed = settings.SavedSpeed
-            settings.JumpPower = settings.SavedJump
-            applyMovement()
+local function addSlider(text, key, minValue, maxValue, apply, factor)
+    factor = factor or 1
+    local initial = math.floor(settings[key] * factor + 0.5)
+    local valueLabel = addLabel(text .. ": " .. initial)
+    local bar = corner(make("TextButton", {
+        Size = udim(1,-4,0,24), BackgroundColor3 = rgb(48,38,62),
+        Text = "", AutoButtonColor = false
+    }, content), 6)
+    local fill = corner(make("Frame", {
+        Size = udim((initial - minValue) / (maxValue - minValue), 0, 1, 0),
+        BackgroundColor3 = rgb(160,75,230), BorderSizePixel = 0
+    }, bar), 6)
+    local function setFromX(x)
+        local pct = math.clamp((x - bar.AbsolutePosition.X) / math.max(1, bar.AbsoluteSize.X), 0, 1)
+        local value = math.floor(minValue + (maxValue - minValue) * pct + 0.5)
+        fill.Size = udim(pct, 0, 1, 0)
+        valueLabel.Text = text .. ": " .. value
+        settings[key] = value / factor
+        if apply then apply() end
+    end
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            activeSlider = setFromX
+            content.ScrollingEnabled = false
+            setFromX(input.Position.X)
         end
     end)
+end
+local tabs = {}
+local function showTab(name)
+    for _, child in ipairs(content:GetChildren()) do
+        if child:IsA("GuiObject") then child:Destroy() end
+    end
+    tabs[name]()
+end
 
-    addAction("Reset All Settings", function()
-        settings.FOV = 70
-        settings.WalkSpeed = 16
-        settings.JumpPower = 50
-        settings.Sprint = false
-        settings.FullBright = false
-        camera.FieldOfView = 70
-        Lighting.Brightness = settings.Brightness
-        applyMovement()
+function tabs.Combate()
+    addLabel("MIRA VISUAL E PERSONALIZACAO")
+    addToggle("Mira na tela", "crosshair", updateCrosshair)
+    addToggle("Ponto central", "centerDot", updateCrosshair)
+    addSlider("Tamanho da mira", "crosshairSize", 5, 30, updateCrosshair)
+    addToggle("Ocultar mira com menu", "hideCrosshairOnMenu", updateCrosshair)
+    addSlider("Transparencia da mira", "crosshairOpacity", 0, 90, updateCrosshair, 100)
+    addToggle("Contorno da mira", "crosshairOutline", updateCrosshair)
+    for _, c in ipairs({{"roxa", PURPLE}, {"azul", BLUE}, {"verde", GREEN}}) do
+        addButton("Cor: " .. c[1], function() settings.crosshairColor = c[2]; updateCrosshair() end)
+    end
+end
+function tabs.Visuais()
+    addLabel("HUD E ILUMINACAO")
+    addToggle("Mostrar FPS", "showFPS")
+    addToggle("Mostrar relogio", "showClock")
+    addToggle("Mostrar coordenadas", "showCoordinates")
+    addToggle("Mostrar vida", "showHealth")
+    addToggle("Mostrar nome", "showName")
+    addSlider("Brilho", "brightness", 0, 10, applyLight)
+    addToggle("Brilho total", "fullBright", applyLight)
+    addToggle("Sombras", "shadows", applyGraphics)
+end
+function tabs.Movimento()
+    addLabel("CONTROLES DO PERSONAGEM")
+    addSlider("Velocidade", "walkSpeed", 8, 100, applyMovement)
+    addSlider("Forca do pulo", "jumpPower", 10, 150, applyMovement)
+    addToggle("Corrida (1,5x)", "sprint", applyMovement)
+    addToggle("Rotacao automatica", "autoRotate", applyMovement)
+    addButton("Restaurar movimento padrao", function()
+        for _, k in ipairs({"walkSpeed","jumpPower","sprint","autoRotate"}) do settings[k] = defaults[k] end
+        applyMovement(); showTab("Movimento")
     end)
-
-    addToggle("Auto Load Session Config", false, function(v)
-        settings.AutoLoad = v
-    end)
-
-    addAction("Print Config to Output", function()
-        print("NEON HUB CONFIG:")
-        for key, value in pairs(settings) do
-            print(key, value)
+    addButton("Aplicar movimento agora", applyMovement)
+end
+function tabs.Camera()
+    addLabel("CAMERA DO JOGADOR")
+    addSlider("Campo de visao", "cameraFOV", 40, 120, applyCamera)
+    addSlider("Zoom maximo", "zoom", 5, 40, applyCamera)
+    addSlider("Sensibilidade (%)", "sensitivity", 10, 200, applyCamera, 100)
+    addToggle("Primeira pessoa", "firstPerson", applyCamera)
+    addToggle("Travar mouse no centro", "shiftLock", applyCamera)
+    addButton("Restaurar camera", function()
+        for _, k in ipairs({"cameraFOV","zoom","sensitivity","firstPerson","shiftLock"}) do
+            settings[k] = defaults[k]
         end
-    end)
-
-    addAction("Restore Defaults", function()
-        settings.FOV = 70
-        settings.WalkSpeed = 16
-        settings.JumpPower = 50
-        camera.FieldOfView = 70
-        applyMovement()
+        applyCamera(); showTab("Camera")
     end)
 end
 
-pages.Settings = function()
-    addToggle("Menu Sounds", false, function(v)
-        settings.MenuSounds = v
-    end)
-
-    addToggle("Show Notifications", true, function(v)
-        settings.Notifications = v
-    end)
-
-    addToggle("Draggable Menu", true, function(v)
-        settings.Draggable = v
-    end)
-
-    addToggle("Remember Selected Tab", true, function(v)
-        settings.RememberTab = v
-    end)
-
-    addAction("Close Menu", function()
-        main.Visible = false
-    end)
-
-    addAction("Reopen Menu", function()
-        main.Visible = true
-    end)
-
-    addAction("Unload NEON HUB", function()
-        gui:Destroy()
-    end)
+function tabs.Desempenho()
+    addLabel("OTIMIZACAO LOCAL")
+    addToggle("Graficos reduzidos", "lowGraphics", applyGraphics)
+    addToggle("Particulas", "particles", applyGraphics)
+    addToggle("Trilhas e beams", "trails", applyGraphics)
+    addToggle("Efeitos de pos-processamento", "postEffects", applyGraphics)
+    addToggle("Ocultar atmosfera", "removeAtmosphere", applyGraphics)
+    addButton("Reaplicar otimizacao", applyGraphics)
 end
-
-local function showTab(tabName)
-    selectedTab = tabName
-    clearContent()
-
-    for name, button in pairs(tabButtons) do
-        button.BackgroundColor3 = name == tabName
-            and Color3.fromRGB(100, 45, 155)
-            or Color3.fromRGB(35, 28, 48)
+function tabs.Aparencia()
+    addLabel("PERSONALIZACAO DO MENU")
+    for _, theme in ipairs({"Roxo", "Azul", "Verde"}) do
+        addButton("Tema " .. theme, function() applyTheme(theme) end)
     end
-
-    if pages[tabName] then
-        pages[tabName]()
-    end
+    addSlider("Transparencia do menu (%)", "transparency", 0, 80, applyMenu, 100)
+    addToggle("Borda neon", "neonBorder", applyMenu)
+    addToggle("Modo compacto", "compact", applyMenu)
+    addSlider("Escala do menu (%)", "menuScale", 70, 110, applyMenu, 100)
 end
-
-for _, tabName in ipairs(tabs) do
-    local button = makeButton(sidebar, tabName, function()
-        showTab(tabName)
+function tabs.Configs()
+    addLabel("CONFIGURACOES DA SESSAO")
+    addButton("Salvar configuracao", function()
+        savedConfig = table.clone(settings)
+        notify("Configuracao salva nesta sessao.")
     end)
-    tabButtons[tabName] = button
+    addButton("Carregar configuracao", function()
+        if not savedConfig then notify("Salve uma configuracao primeiro."); return end
+        settings = table.clone(savedConfig)
+        applyAll(); showTab("Configs")
+        notify("Configuracao carregada.")
+    end)
+    addButton("Restaurar configuracao padrao", function()
+        settings = table.clone(defaults)
+        applyAll(); showTab("Configs")
+        notify("Padrao restaurado.")
+    end)
+end
+local function setMenu(open)
+    menuOpen = open
+    main.Visible, reopen.Visible = open, not open
+    updateCrosshair()
 end
 
--- Arrastar janela
-local dragging = false
-local dragStart
-local startPosition
+local function destroyHub()
+    for _, c in ipairs(connections) do c:Disconnect() end
+    settings = table.clone(defaults)
+    applyMovement(); applyCamera(); applyGraphics()
+    Lighting.Brightness, Lighting.GlobalShadows = originalBrightness, originalShadows
+    gui:Destroy()
+end
+function tabs.Ajustes()
+    addLabel("AJUSTES GERAIS")
+    addToggle("Notificacoes", "notifications")
+    addToggle("Arrastar menu", "draggable")
+    addToggle("Atalho RightShift", "keybind")
+    addButton("Centralizar menu", function() main.Position = udim(0.5,0,0.5,0) end)
+    addButton("Fechar menu", function() setMenu(false) end)
+    addButton("Remover NEON HUB", destroyHub)
+end
+for _, tabName in ipairs({"Combate","Visuais","Movimento","Camera","Desempenho","Aparencia","Configs","Ajustes"}) do
+    local b = corner(make("TextButton", {
+        Size = udim(1,-8,0,34), BackgroundColor3 = rgb(35,28,48), Text = tabName,
+        TextColor3 = rgb(220,205,240), Font = Enum.Font.Gotham, TextSize = 11
+    }, sidebar), 6)
+    b.Activated:Connect(function() showTab(tabName) end)
+end
+closeButton.Activated:Connect(function() setMenu(false) end)
+reopen.Activated:Connect(function() setMenu(true) end)
 
 header.InputBegan:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = true
-        dragStart = input.Position
-        startPosition = main.Position
+    if settings.draggable and (input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch) then
+        dragStart, startPos = input.Position, main.Position
+    end
+end)
+connect(UIS.InputBegan, function(input, processed)
+    if not processed and settings.keybind and input.KeyCode == Enum.KeyCode.RightShift then
+        setMenu(not menuOpen)
+    end
+end)
+connect(UIS.InputChanged, function(input)
+    if input.UserInputType ~= Enum.UserInputType.MouseMovement
+    and input.UserInputType ~= Enum.UserInputType.Touch then return end
+    if activeSlider then
+        activeSlider(input.Position.X)
+    elseif dragStart then
+        local d = input.Position - dragStart
+        main.Position = udim(startPos.X.Scale, startPos.X.Offset + d.X,
+            startPos.Y.Scale, startPos.Y.Offset + d.Y)
+    end
+end)
+connect(UIS.InputEnded, function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1
+    or input.UserInputType == Enum.UserInputType.Touch then
+        activeSlider, dragStart = nil, nil
+        content.ScrollingEnabled = true
     end
 end)
 
-UIS.InputChanged:Connect(function(input)
-    if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
-        local delta = input.Position - dragStart
-        main.Position = UDim2.new(
-            startPosition.X.Scale,
-            startPosition.X.Offset + delta.X,
-            startPosition.Y.Scale,
-            startPosition.Y.Offset + delta.Y
-        )
+connect(player.CharacterAdded, function(char)
+    char:WaitForChild("Humanoid")
+    task.wait(0.2)
+    applyMovement(); applyCamera()
+end)
+local frames, elapsed = 0, 0
+connect(RunService.RenderStepped, function(dt)
+    if settings.shiftLock then
+        UIS.MouseBehavior = menuOpen and Enum.MouseBehavior.Default or Enum.MouseBehavior.LockCenter
     end
+    frames, elapsed = frames + 1, elapsed + dt
+    if elapsed < 0.25 then return end
+    local lines = {}
+    local hum, root = getPart("Humanoid"), getRoot()
+    if settings.showName then table.insert(lines, player.DisplayName) end
+    if settings.showFPS then table.insert(lines, "FPS: " .. math.floor(frames / elapsed + 0.5)) end
+    if settings.showClock then table.insert(lines, os.date("%H:%M:%S")) end
+    if settings.showHealth and hum then
+        table.insert(lines, "Vida: " .. math.floor(hum.Health) .. "/" .. math.floor(hum.MaxHealth))
+    end
+    if settings.showCoordinates and root then
+        local p = root.Position
+        table.insert(lines, string.format("XYZ: %.0f, %.0f, %.0f", p.X, p.Y, p.Z))
+    end
+    hud.Text = table.concat(lines, "\n")
+    frames, elapsed = 0, 0
 end)
 
-UIS.InputEnded:Connect(function(input)
-    if input.UserInputType == Enum.UserInputType.MouseButton1 then
-        dragging = false
-    end
-end)
-
--- Atualização dos indicadores
-local frames = 0
-local elapsed = 0
-
-RunService.RenderStepped:Connect(function(dt)
-    frames += 1
-    elapsed += dt
-
-    if elapsed >= 1 then
-        fpsLabel.Text = "FPS: " .. frames
-        frames = 0
-        elapsed = 0
-    end
-
-    local character = player.Character
-    local root = character and character:FindFirstChild("HumanoidRootPart")
-
-    if root then
-        coordinateLabel.Text = string.format(
-            "X: %.0f  Y: %.0f  Z: %.0f",
-            root.Position.X,
-            root.Position.Y,
-            root.Position.Z
-        )
-    end
-
-    if settings.ShowClock then
-        clockLabel.Text = os.date("%H:%M:%S")
-    end
-end)
-
--- Tecla RightShift abre/fecha o menu
-UIS.InputBegan:Connect(function(input, processed)
-    if processed then return end
-
-    if input.KeyCode == Enum.KeyCode.RightShift then
-        main.Visible = not main.Visible
-    end
-end)
-
-showTab("Combat")
-
-print("NEON HUB carregado. RightShift abre/fecha o menu.")
+updateCrosshair()
+applyMovement()
+applyCamera()
+applyMenu()
+applyLight()
+showTab("Combate")
+notify("Carregado. RightShift abre/fecha.")

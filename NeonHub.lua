@@ -563,3 +563,442 @@ function ESP.destroy()
     if ESP.gui  then ESP.gui:Destroy()      ESP.gui  = nil end
     ESP.boxes, ESP.skeletons = {}, {}
 end
+-- ============================================================================
+-- NEON COMBAT HUB — Single-File (Parte 3/4: Trigger + UI Foundation)
+-- ============================================================================
+
+-- ============================================================================
+-- 7) TRIGGER CONTROLLER
+-- ============================================================================
+local Trigger = { lastFire = 0, remote = nil, conn = nil }
+
+function Trigger.init()
+    Trigger.remote = ReplicatedStorage:FindFirstChild(Config.CombatRemoteName)
+    Trigger.conn = RunService.Heartbeat:Connect(function()
+        if not Settings.get("Trigger", "Enabled") then return end
+        local now = tick()
+        if now - Trigger.lastFire < Settings.get("Trigger", "Delay") then return end
+
+        local char, _, part = Target.find()
+        if not part then return end
+
+        local cam = workspace.CurrentCamera
+        if not cam then return end
+        local center = cam.ViewportSize / 2
+        local sp = Utils.worldToScreen(part.Position)
+        if not sp then return end
+        if (sp - center).Magnitude > 15 then return end
+
+        local dist = (cam.CFrame.Position - part.Position).Magnitude
+        if dist > Settings.get("Trigger", "MaxDistance") then return end
+
+        Trigger.lastFire = now
+
+        if Trigger.remote and Trigger.remote:IsA("RemoteEvent") then
+            Trigger.remote:FireServer(part)
+        else
+            local tool = char and char:FindFirstChildOfClass("Tool")
+            if tool then pcall(function() tool:Activate() end) end
+        end
+    end)
+end
+
+function Trigger.destroy()
+    if Trigger.conn then Trigger.conn:Disconnect() Trigger.conn = nil end
+end
+
+-- ============================================================================
+-- 8) UI FOUNDATION
+-- ============================================================================
+local UI = {
+    gui = nil, main = nil, header = nil, content = nil,
+    tabBar = nil, tabs = {}, activeTab = "Combat",
+    connections = {}, minimized = false,
+    dragStart = nil, dragPos = nil,
+}
+
+local function addConn(c)
+    table.insert(UI.connections, c)
+    return c
+end
+
+-- ---------------------------------------------------------------------------
+-- Control builders
+-- ---------------------------------------------------------------------------
+local function makeRow(page, label, order)
+    local row = Utils.new("Frame", {
+        BackgroundColor3 = Config.Theme.Panel,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -20, 0, 30),
+        LayoutOrder = order,
+    })
+    row.Parent = page
+    Utils.corner(UDim.new(0, 8)).Parent = row
+
+    local lbl = Utils.new("TextLabel", {
+        Text = label, Font = Config.Theme.Font, TextSize = 13,
+        TextColor3 = Config.Theme.Text, BackgroundTransparency = 1,
+        Position = UDim2.new(0, 10, 0, 0),
+        Size = UDim2.new(0.55, -10, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    lbl.Parent = row
+    return row
+end
+
+local function makeToggle(page, label, order, initial, onChange)
+    local row = makeRow(page, label, order)
+    local state = initial and true or false
+
+    local btn = Utils.new("TextButton", {
+        Text = state and "ON" or "OFF",
+        Font = Config.Theme.FontBold, TextSize = 12,
+        TextColor3 = state and Config.Theme.Success or Config.Theme.TextMuted,
+        BackgroundColor3 = Config.Theme.PanelAlt, BorderSizePixel = 0,
+        Position = UDim2.new(1, -70, 0.5, -12),
+        Size = UDim2.new(0, 60, 0, 24),
+        AutoButtonColor = false,
+    })
+    btn.Parent = row
+    Utils.corner(UDim.new(0, 6)).Parent = btn
+    local stroke = Utils.stroke(state and Config.Theme.Success or Config.Theme.Border, 1)
+    stroke.Parent = btn
+
+    local function set(v)
+        state = v
+        btn.Text = v and "ON" or "OFF"
+        btn.TextColor3 = v and Config.Theme.Success or Config.Theme.TextMuted
+        stroke.Color = v and Config.Theme.Success or Config.Theme.Border
+        onChange(v)
+    end
+
+    btn.MouseButton1Click:Connect(function() set(not state) end)
+    return btn
+end
+
+local function makeSlider(page, label, order, min, max, initial, onChanged, isInt)
+    local row = makeRow(page, label, order)
+
+    local track = Utils.new("Frame", {
+        BackgroundColor3 = Config.Theme.PanelAlt, BorderSizePixel = 0,
+        Position = UDim2.new(0.55, 0, 0.5, -6),
+        Size = UDim2.new(0.35, -10, 0, 12),
+    })
+    track.Parent = row
+    Utils.corner(UDim.new(0, 6)).Parent = track
+
+    local fill = Utils.new("Frame", {
+        BackgroundColor3 = Config.Theme.Accent, BorderSizePixel = 0,
+        Size = UDim2.new(0, 0, 1, 0),
+    })
+    fill.Parent = track
+    Utils.corner(UDim.new(0, 6)).Parent = fill
+
+    local valLbl = Utils.new("TextLabel", {
+        Text = tostring(initial), Font = Config.Theme.Font, TextSize = 12,
+        TextColor3 = Config.Theme.Text, BackgroundTransparency = 1,
+        Position = UDim2.new(0.9, 0, 0, 0),
+        Size = UDim2.new(0.1, -5, 1, 0),
+    })
+    valLbl.Parent = row
+
+    local value = initial
+    local dragging = false
+
+    local function updateFromX(x)
+        local rel = Utils.clamp((x - track.AbsolutePosition.X) / math.max(track.AbsoluteSize.X, 1), 0, 1)
+        value = min + (max - min) * rel
+        if isInt then value = math.floor(value + 0.5) end
+        fill.Size = UDim2.new(rel, 0, 1, 0)
+        valLbl.Text = tostring(isInt and value or string.format("%.2f", value))
+        onChanged(value)
+    end
+
+    track.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            updateFromX(input.Position.X)
+        end
+    end)
+
+    addConn(UserInputService.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement
+        or input.UserInputType == Enum.UserInputType.Touch) then
+            updateFromX(input.Position.X)
+        end
+    end))
+
+    addConn(UserInputService.InputEnded:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1
+        or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = false
+        end
+    end))
+
+    local rel0 = (initial - min) / (max - min)
+    fill.Size = UDim2.new(rel0, 0, 1, 0)
+    return track
+end
+
+local function makeColorRow(page, label, order, initial, onChanged)
+    local row = makeRow(page, label, order)
+    local btn = Utils.new("TextButton", {
+        Text = "Color", Font = Config.Theme.Font, TextSize = 12,
+        TextColor3 = Config.Theme.Text, BackgroundColor3 = initial,
+        BorderSizePixel = 0,
+        Position = UDim2.new(1, -70, 0.5, -12),
+        Size = UDim2.new(0, 60, 0, 24),
+        AutoButtonColor = false,
+    })
+    btn.Parent = row
+    Utils.corner(UDim.new(0, 6)).Parent = btn
+
+    local palette = {
+        Color3.fromRGB(140, 60, 255),
+        Color3.fromRGB(60, 180, 255),
+        Color3.fromRGB(80, 255, 150),
+        Color3.fromRGB(255, 80, 100),
+        Color3.fromRGB(255, 200, 80),
+    }
+    local idx = 1
+    for i, c in palette do
+        if math.abs(c.R - initial.R) < 0.01
+        and math.abs(c.G - initial.G) < 0.01
+        and math.abs(c.B - initial.B) < 0.01 then
+            idx = i
+            break
+        end
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        idx = idx % #palette + 1
+        local c = palette[idx]
+        btn.BackgroundColor3 = c
+        onChanged(c)
+    end)
+    return btn
+end
+
+local function makeCycleRow(page, label, order, options, initial, onChanged)
+    local row = makeRow(page, label, order)
+    local btn = Utils.new("TextButton", {
+        Text = initial, Font = Config.Theme.FontBold, TextSize = 12,
+        TextColor3 = Config.Theme.Accent, BackgroundColor3 = Config.Theme.PanelAlt,
+        BorderSizePixel = 0,
+        Position = UDim2.new(1, -90, 0.5, -12),
+        Size = UDim2.new(0, 80, 0, 24),
+        AutoButtonColor = false,
+    })
+    btn.Parent = row
+    Utils.corner(UDim.new(0, 6)).Parent = btn
+
+    local idx = 1
+    for i, opt in options do
+        if opt == initial then idx = i break end
+    end
+
+    btn.MouseButton1Click:Connect(function()
+        idx = idx % #options + 1
+        btn.Text = options[idx]
+        onChanged(options[idx])
+    end)
+    return btn
+end
+
+-- ---------------------------------------------------------------------------
+-- Main window
+-- ---------------------------------------------------------------------------
+function UI.build()
+    local gui = Utils.new("ScreenGui", {
+        Name = "NeonCombatHub",
+        ResetOnSpawn = false,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+        IgnoreGuiInset = true,
+    })
+    gui.Parent = LP:WaitForChild("PlayerGui")
+    UI.gui = gui
+
+    local main = Utils.new("Frame", {
+        Name = "Main",
+        BackgroundColor3 = Config.Theme.Background,
+        BorderSizePixel = 0,
+        Size = UDim2.new(0, 640, 0, 440),
+        Position = UDim2.new(0.5, -320, 0.5, -220),
+        ClipsDescendants = true,
+    })
+    main.Parent = gui
+    Utils.corner(UDim.new(0, 14)).Parent = main
+    local mainStroke = Utils.stroke(Config.Theme.Accent, 1.5)
+    mainStroke.Parent = main
+    UI.main = main
+
+    -- Header
+    local header = Utils.new("Frame", {
+        Name = "Header",
+        BackgroundColor3 = Config.Theme.Panel,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 0, 44),
+    })
+    header.Parent = main
+    UI.header = header
+
+    local title = Utils.new("TextLabel", {
+        Text = Config.Name, Font = Config.Theme.FontBold, TextSize = 18,
+        TextColor3 = Config.Theme.Accent, BackgroundTransparency = 1,
+        Position = UDim2.new(0, 14, 0, 0),
+        Size = UDim2.new(1, -120, 1, 0),
+        TextXAlignment = Enum.TextXAlignment.Left,
+    })
+    title.Parent = header
+
+    local function iconBtn(txt, pos, color)
+        local b = Utils.new("TextButton", {
+            Text = txt, Font = Config.Theme.FontBold, TextSize = 16,
+            TextColor3 = color, BackgroundColor3 = Config.Theme.PanelAlt,
+            BorderSizePixel = 0, Position = pos,
+            Size = UDim2.new(0, 32, 0, 24), AutoButtonColor = false,
+        })
+        Utils.corner(UDim.new(0, 6)).Parent = b
+        b.Parent = header
+        return b
+    end
+
+    local btnMin   = iconBtn("—", UDim2.new(1, -84, 0, 10), Color3.fromRGB(90, 90, 110))
+    local btnClose = iconBtn("✕", UDim2.new(1, -44, 0, 10), Config.Theme.Danger)
+    btnMin.MouseButton1Click:Connect(function() UI.minimize() end)
+    btnClose.MouseButton1Click:Connect(function() UI.destroy() end)
+
+    -- TabBar
+    local tabBar = Utils.new("Frame", {
+        Name = "TabBar",
+        BackgroundColor3 = Config.Theme.PanelAlt,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 0, 44),
+        Size = UDim2.new(1, 0, 0, 34),
+    })
+    tabBar.Parent = main
+    UI.tabBar = tabBar
+
+    Utils.new("UIListLayout", {
+        FillDirection = Enum.FillDirection.Horizontal,
+        SortOrder = Enum.SortOrder.LayoutOrder,
+        Padding = UDim.new(0, 4),
+        Parent = tabBar,
+    })
+
+    -- Content
+    local content = Utils.new("Frame", {
+        Name = "Content",
+        BackgroundColor3 = Config.Theme.Background,
+        BorderSizePixel = 0,
+        Position = UDim2.new(0, 0, 0, 78),
+        Size = UDim2.new(1, 0, 1, -78),
+    })
+    content.Parent = main
+    UI.content = content
+
+    -- Tabs
+    local names = { "Combat", "Visuals", "Target", "Settings", "Information" }
+    for i, name in names do
+        local btn = Utils.new("TextButton", {
+            Name = name, Text = name, Font = Config.Theme.Font,
+            TextSize = 13, TextColor3 = Config.Theme.TextMuted,
+            BackgroundColor3 = Config.Theme.PanelAlt, BorderSizePixel = 0,
+            Size = UDim2.new(0, 110, 0, 28),
+            LayoutOrder = i, AutoButtonColor = false,
+        })
+        Utils.corner(UDim.new(0, 6)).Parent = btn
+        Utils.stroke(Config.Theme.Border, 1).Parent = btn
+        btn.Parent = tabBar
+
+        btn.MouseEnter:Connect(function()
+            if UI.activeTab ~= name then btn.BackgroundColor3 = Config.Theme.Panel end
+        end)
+        btn.MouseLeave:Connect(function()
+            if UI.activeTab ~= name then btn.BackgroundColor3 = Config.Theme.PanelAlt end
+        end)
+        btn.MouseButton1Click:Connect(function() UI.showTab(name) end)
+
+        -- Página
+        local page = Utils.new("ScrollingFrame", {
+            Name = "Page_" .. name,
+            BackgroundTransparency = 1, BorderSizePixel = 0,
+            Size = UDim2.new(1, 0, 1, 0),
+            CanvasSize = UDim2.new(0, 0, 0, 0),
+            AutomaticCanvasSize = Enum.AutomaticSize.Y,
+            ScrollBarThickness = 4,
+            Visible = false,
+        })
+        page.Parent = content
+        Utils.new("UIListLayout", {
+            FillDirection = Enum.FillDirection.Vertical,
+            SortOrder = Enum.SortOrder.LayoutOrder,
+            Padding = UDim.new(0, 6),
+            HorizontalAlignment = Enum.HorizontalAlignment.Center,
+            Parent = page,
+        })
+        Utils.padding(10).Parent = page
+        UI.tabs[name] = page
+    end
+
+    -- Drag binding
+    local function bindDrag(target)
+        target.InputBegan:Connect(function(input)
+            if input.UserInputType == Enum.UserInputType.MouseButton1
+            or input.UserInputType == Enum.UserInputType.Touch then
+                UI.dragStart = input.Position
+                UI.dragPos   = UI.main.Position
+                local c1 = UserInputService.InputChanged:Connect(function(mv)
+                    if mv.UserInputType == Enum.UserInputType.MouseMovement
+                    or mv.UserInputType == Enum.UserInputType.Touch then
+                        local d = mv.Position - UI.dragStart
+                        UI.main.Position = UDim2.new(
+                            UI.dragPos.X.Scale, UI.dragPos.X.Offset + d.X,
+                            UI.dragPos.Y.Scale, UI.dragPos.Y.Offset + d.Y
+                        )
+                    end
+                end)
+                local c2 = UserInputService.InputEnded:Connect(function(en)
+                    if en.UserInputType == Enum.UserInputType.MouseButton1
+                    or en.UserInputType == Enum.UserInputType.Touch then
+                        c1:Disconnect()
+                        c2:Disconnect()
+                    end
+                end)
+                addConn(c1)
+                addConn(c2)
+            end
+        end)
+    end
+    bindDrag(header)
+    bindDrag(title)
+
+    UI.showTab("Combat")
+end
+
+function UI.showTab(name)
+    UI.activeTab = name
+    for n, page in UI.tabs do page.Visible = (n == name) end
+    for _, child in UI.tabBar:GetChildren() do
+        if child:IsA("TextButton") then
+            local active = child.Name == name
+            child.TextColor3      = active and Config.Theme.Accent or Config.Theme.TextMuted
+            child.BackgroundColor3 = active and Config.Theme.Panel or Config.Theme.PanelAlt
+        end
+    end
+end
+
+function UI.minimize()
+    UI.minimized = not UI.minimized
+    local targetY = UI.minimized and -40 or 440
+    TweenService:Create(UI.main, TweenInfo.new(0.2), {
+        Size = UDim2.new(0, 640, 0, UI.minimized and 44 or targetY),
+    }):Play()
+end
+
+function UI.destroy()
+    for _, c in UI.connections do pcall(function() c:Disconnect() end) end
+    UI.connections = {}
+    if UI.gui then UI.gui:Destroy() UI.gui = nil end
+end

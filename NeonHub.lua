@@ -1002,3 +1002,227 @@ function UI.destroy()
     UI.connections = {}
     if UI.gui then UI.gui:Destroy() UI.gui = nil end
 end
+-- ============================================================================
+-- NEON COMBAT HUB — Single-File (Parte 4/4: UI Pages + Bootstrap)
+-- ============================================================================
+
+local function populateCombat(page)
+    local o = 0
+    local function n() o = o + 1 return o end
+
+    makeToggle(page, "Aimbot", n(), Settings.get("Aim", "Enabled"),
+        function(v) Settings.set("Aim", "Enabled", v) end)
+
+    makeSlider(page, "FOV", n(), 20, 600, Settings.get("Aim", "FOV"),
+        function(v) Settings.set("Aim", "FOV", v) end, true)
+
+    makeSlider(page, "FOV Thickness", n(), 1, 10, Settings.get("Aim", "FOVThickness"),
+        function(v) Settings.set("Aim", "FOVThickness", v) end, true)
+
+    makeSlider(page, "FOV Alpha", n(), 0, 1, Settings.get("Aim", "FOVAlpha"),
+        function(v) Settings.set("Aim", "FOVAlpha", v) end, false)
+
+    makeColorRow(page, "FOV Color", n(), Settings.get("Aim", "FOVColor"),
+        function(c) Settings.set("Aim", "FOVColor", c) end)
+
+    makeSlider(page, "Smoothness", n(), 0.05, 1, Settings.get("Aim", "Smoothness"),
+        function(v) Settings.set("Aim", "Smoothness", v) end, false)
+
+    makeSlider(page, "Max Distance", n(), 50, 2000, Settings.get("Aim", "MaxDistance"),
+        function(v) Settings.set("Aim", "MaxDistance", v) end, true)
+
+    makeCycleRow(page, "Target Part", n(), { "Head", "Torso" },
+        Settings.get("Aim", "TargetPart"),
+        function(v) Settings.set("Aim", "TargetPart", v) end)
+
+    makeToggle(page, "Visibility Check", n(), Settings.get("Aim", "VisibilityCheck"),
+        function(v) Settings.set("Aim", "VisibilityCheck", v) end)
+
+    makeToggle(page, "Team Check", n(), Settings.get("Aim", "TeamCheck"),
+        function(v) Settings.set("Aim", "TeamCheck", v) end)
+
+    makeToggle(page, "Triggerbot", n(), Settings.get("Trigger", "Enabled"),
+        function(v) Settings.set("Trigger", "Enabled", v) end)
+
+    makeSlider(page, "Trigger Delay", n(), 0.01, 1, Settings.get("Trigger", "Delay"),
+        function(v) Settings.set("Trigger", "Delay", v) end, false)
+
+    makeSlider(page, "Trigger Distance", n(), 50, 2000, Settings.get("Trigger", "MaxDistance"),
+        function(v) Settings.set("Trigger", "MaxDistance", v) end, true)
+end
+
+local function populateVisuals(page)
+    local o = 0
+    local function n() o = o + 1 return o end
+
+    makeToggle(page, "Box ESP", n(), Settings.get("ESP", "Box"),
+        function(v) Settings.set("ESP", "Box", v) end)
+
+    makeToggle(page, "Skeleton ESP", n(), Settings.get("ESP", "Skeleton"),
+        function(v) Settings.set("ESP", "Skeleton", v) end)
+
+    makeToggle(page, "Wall ESP", n(), Settings.get("ESP", "Wall"),
+        function(v) Settings.set("ESP", "Wall", v) end)
+
+    makeToggle(page, "Distance", n(), Settings.get("ESP", "Distance"),
+        function(v) Settings.set("ESP", "Distance", v) end)
+
+    makeToggle(page, "Name", n(), Settings.get("ESP", "Name"),
+        function(v) Settings.set("ESP", "Name", v) end)
+
+    makeToggle(page, "Health", n(), Settings.get("ESP", "Health"),
+        function(v) Settings.set("ESP", "Health", v) end)
+
+    makeToggle(page, "Team Check", n(), Settings.get("ESP", "TeamCheck"),
+        function(v) Settings.set("ESP", "TeamCheck", v) end)
+
+    makeSlider(page, "Max Distance", n(), 50, 2000, Settings.get("ESP", "MaxDistance"),
+        function(v) Settings.set("ESP", "MaxDistance", v) end, true)
+
+    makeColorRow(page, "Box Color (Visible)", n(), Settings.get("ESP", "BoxColorVisible"),
+        function(c) Settings.set("ESP", "BoxColorVisible", c) end)
+
+    makeColorRow(page, "Box Color (Wall)", n(), Settings.get("ESP", "BoxColorWall"),
+        function(c) Settings.set("ESP", "BoxColorWall", c) end)
+
+    makeColorRow(page, "Skeleton Color", n(), Settings.get("ESP", "SkeletonColor"),
+        function(c) Settings.set("ESP", "SkeletonColor", c) end)
+end
+
+local function populateTarget(page)
+    local o = 0
+    local function n() o = o + 1 return o end
+
+    makeCycleRow(page, "Priority Mode", n(), { "FOV", "Distance" },
+        Settings.get("Target", "Priority"),
+        function(v) Settings.set("Target", "Priority", v) end)
+
+    makeCycleRow(page, "Target Part", n(), { "Head", "Torso" },
+        Settings.get("Aim", "TargetPart"),
+        function(v) Settings.set("Aim", "TargetPart", v) end)
+
+    local info = Utils.new("TextLabel", {
+        Text = "O sistema de alvo roda automaticamente enquanto Aimbot estiver ON.\n\n• FOV — escolhe o alvo mais próximo do centro da mira\n• Distance — escolhe o alvo mais próximo do jogador\n• Alvos inválidos e aliados são ignorados automaticamente",
+        Font = Config.Theme.Font, TextSize = 12,
+        TextColor3 = Config.Theme.TextMuted, BackgroundTransparency = 1,
+        Size = UDim2.new(1, -20, 0, 100),
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        LayoutOrder = n(),
+    })
+    info.Parent = page
+end
+
+local function populateSettings(page)
+    local o = 0
+    local function n() o = o + 1 return o end
+
+    makeSlider(page, "UI Scale", n(), 0.7, 1.4, Settings.get("UI", "Scale"),
+        function(v)
+            Settings.set("UI", "Scale", v)
+            if UI.main then
+                local base = Vector2.new(640, 440) * v
+                UI.main.Size = UDim2.new(0, base.X, 0, base.Y)
+            end
+        end, false)
+
+    makeColorRow(page, "Menu Accent", n(), Settings.get("UI", "MenuColor"),
+        function(c) Settings.set("UI", "MenuColor", c) end)
+
+    makeSlider(page, "Sensitivity", n(), 0.1, 3, Settings.get("Aim", "Sensitivity"),
+        function(v) Settings.set("Aim", "Sensitivity", v) end, false)
+
+    makeToggle(page, "Animations", n(), Settings.get("UI", "Animations"),
+        function(v) Settings.set("UI", "Animations", v) end)
+
+    local resetBtn = Utils.new("TextButton", {
+        Text = "Reset All Settings",
+        Font = Config.Theme.FontBold, TextSize = 13,
+        TextColor3 = Config.Theme.Danger,
+        BackgroundColor3 = Config.Theme.Panel,
+        BorderSizePixel = 0,
+        Size = UDim2.new(1, -20, 0, 34),
+        LayoutOrder = n(),
+        AutoButtonColor = false,
+    })
+    resetBtn.Parent = page
+    Utils.corner(UDim.new(0, 8)).Parent = resetBtn
+    resetBtn.MouseButton1Click:Connect(function()
+        Settings.load()
+    end)
+end
+
+local function populateInformation(page)
+    local info = Utils.new("TextLabel", {
+        Text = string.format(
+            "%s v%s\n\n" ..
+            "Combat: Aimbot, FOV visual, Triggerbot, Smoothness, Team Check\n" ..
+            "Visuals: Box ESP, Skeleton ESP (R6/R15), Wall ESP, Distance, Name, Health\n" ..
+            "Target: Prioridade por FOV ou Distância, seleção de parte do corpo\n" ..
+            "Settings: Escala, cor do menu, sensibilidade, animações, reset\n\n" ..
+            "Atalhos: [ESC fecha] · [— minimiza] · [✕ fecha]\n\n" ..
+            "Requisitos do Triggerbot: criar um RemoteEvent chamado '%s' em ReplicatedStorage que o servidor escute para aplicar dano. Sem ele, o Triggerbot usa Tool:Activate() como fallback.\n\n" ..
+            "Limitações: Aimbot só move a câmera se CameraType == Custom; o Roblox não permite disparo forçado de armas de terceiros sem RemoteEvent exposto.",
+            Config.Name, Config.Version, Config.CombatRemoteName
+        ),
+        Font = Config.Theme.Font, TextSize = 12,
+        TextColor3 = Config.Theme.TextMuted, BackgroundTransparency = 1,
+        Size = UDim2.new(1, -20, 0, 280),
+        TextWrapped = true,
+        TextXAlignment = Enum.TextXAlignment.Left,
+        TextYAlignment = Enum.TextYAlignment.Top,
+        LayoutOrder = 1,
+    })
+    info.Parent = page
+end
+
+-- Preencher páginas
+populateCombat(UI.tabs["Combat"])
+populateVisuals(UI.tabs["Visuals"])
+populateTarget(UI.tabs["Target"])
+populateSettings(UI.tabs["Settings"])
+populateInformation(UI.tabs["Information"])
+
+-- ============================================================================
+-- 9) BOOTSTRAP + CLEANUP
+-- ============================================================================
+local Cleanup = {}
+
+function Cleanup.run()
+    pcall(function() AimController.destroy() end)
+    pcall(function() FOVController.destroy() end)
+    pcall(function() ESP.destroy() end)
+    pcall(function() Trigger.destroy() end)
+    pcall(function() UI.destroy() end)
+    pcall(function() Target.reset() end)
+end
+
+-- ESC fecha o menu
+addConn(UserInputService.InputBegan:Connect(function(input, processed)
+    if processed then return end
+    if input.KeyCode == Enum.KeyCode.Escape or input.KeyCode == Enum.KeyCode.Delete then
+        UI.destroy()
+    end
+end))
+
+-- Inicialização
+local function init()
+    FOVController.init()
+    ESP.init()
+    AimController.init()
+    Trigger.init()
+    UI.build()
+end
+
+init()
+
+-- Cleanup final (script encerrando)
+game:BindToClose(function()
+    Cleanup.run()
+end)
+
+LP.AncestryChanged:Connect(function(_, parent)
+    if not parent then Cleanup.run() end
+end)
+
+print("[NEON COMBAT HUB] carregado — v" .. Config.Version)

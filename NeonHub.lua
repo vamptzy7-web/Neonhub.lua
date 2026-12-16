@@ -306,3 +306,260 @@ end
 function AimController.destroy()
     if AimController.conn then AimController.conn:Disconnect() AimController.conn = nil end
 end
+-- ============================================================================
+-- NEON COMBAT HUB — Single-File (Parte 2/4: ESP)
+-- ============================================================================
+
+local ESP = {
+    gui = nil,
+    boxes = {},       -- [player] = { container, box, stroke, nameLbl, distLbl, hpBg, hpFill }
+    skeletons = {},   -- [player] = { rigType, lines, joints }
+    conn = nil,
+}
+
+local SKELETON_JOINTS = {
+    R6 = {
+        {"Head", "Torso"},
+        {"Torso", "Left Arm"}, {"Torso", "Right Arm"},
+        {"Torso", "Left Leg"}, {"Torso", "Right Leg"},
+    },
+    R15 = {
+        {"Head", "UpperTorso"},
+        {"UpperTorso", "LowerTorso"},
+        {"UpperTorso", "LeftUpperArm"}, {"UpperTorso", "RightUpperArm"},
+        {"LeftUpperArm", "LeftLowerArm"}, {"LeftLowerArm", "LeftHand"},
+        {"RightUpperArm", "RightLowerArm"}, {"RightLowerArm", "RightHand"},
+        {"LowerTorso", "LeftUpperLeg"}, {"LowerTorso", "RightUpperLeg"},
+        {"LeftUpperLeg", "LeftLowerLeg"}, {"LeftLowerLeg", "LeftFoot"},
+        {"RightUpperLeg", "RightLowerLeg"}, {"RightLowerLeg", "RightFoot"},
+    },
+}
+
+function ESP.init()
+    local sg = Utils.new("ScreenGui", {
+        Name = "ESPOverlay",
+        ResetOnSpawn = false,
+        IgnoreGuiInset = true,
+        ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
+    })
+    sg.Parent = LP:WaitForChild("PlayerGui")
+    ESP.gui = sg
+    ESP.conn = RunService.RenderStepped:Connect(function() ESP.update() end)
+end
+
+local function ensureBox(player)
+    local e = ESP.boxes[player]
+    if e then return e end
+
+    local container = Utils.new("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(0, 10, 0, 10), Visible = false,
+    })
+    container.Parent = ESP.gui
+
+    local box = Utils.new("Frame", {
+        BackgroundTransparency = 1, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0),
+    })
+    box.Parent = container
+
+    local stroke = Utils.stroke(Settings.get("ESP", "BoxColorVisible"), 1)
+    stroke.Parent = box
+
+    local nameLbl = Utils.new("TextLabel", {
+        Text = player.Name, Font = Config.Theme.FontBold, TextSize = 12,
+        TextColor3 = Settings.get("ESP", "TextColor"), BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 14),
+        Position = UDim2.new(0, 0, 0, -16),
+        TextStrokeTransparency = 0.4,
+    })
+    nameLbl.Parent = container
+
+    local distLbl = Utils.new("TextLabel", {
+        Text = "", Font = Config.Theme.Font, TextSize = 11,
+        TextColor3 = Settings.get("ESP", "TextColor"), BackgroundTransparency = 1,
+        Size = UDim2.new(1, 0, 0, 12),
+        Position = UDim2.new(0, 0, 1, 2),
+        TextStrokeTransparency = 0.4,
+    })
+    distLbl.Parent = container
+
+    local hpBg = Utils.new("Frame", {
+        BackgroundColor3 = Color3.fromRGB(30, 30, 40), BorderSizePixel = 0,
+        Size = UDim2.new(0, 3, 1, 0),
+        Position = UDim2.new(0, -6, 0, 0),
+    })
+    hpBg.Parent = container
+
+    local hpFill = Utils.new("Frame", {
+        BackgroundColor3 = Config.Theme.Success, BorderSizePixel = 0,
+        Size = UDim2.new(1, 0, 1, 0),
+        AnchorPoint = Vector2.new(0, 1),
+        Position = UDim2.new(0, 0, 1, 0),
+    })
+    hpFill.Parent = hpBg
+
+    e = { container = container, box = box, stroke = stroke,
+          nameLbl = nameLbl, distLbl = distLbl, hpBg = hpBg, hpFill = hpFill }
+    ESP.boxes[player] = e
+    return e
+end
+
+local function ensureSkeleton(player, rigType)
+    local e = ESP.skeletons[player]
+    local joints = SKELETON_JOINTS[rigType] or SKELETON_JOINTS.R6
+    if e and e.rigType == rigType then return e end
+    if e then
+        for _, l in e.lines do l:Destroy() end
+    end
+    local lines = {}
+    for i = 1, #joints do
+        local line = Utils.new("Frame", {
+            BackgroundColor3 = Settings.get("ESP", "SkeletonColor"),
+            BorderSizePixel = 0,
+            Size = UDim2.new(0, 1, 0, 1),
+            Visible = false,
+            AnchorPoint = Vector2.new(0, 0.5),
+        })
+        line.Parent = ESP.gui
+        lines[i] = line
+    end
+    e = { rigType = rigType, lines = lines, joints = joints }
+    ESP.skeletons[player] = e
+    return e
+end
+
+local function clearBox(player)
+    local e = ESP.boxes[player]
+    if e then e.container:Destroy() ESP.boxes[player] = nil end
+end
+
+local function clearSkeleton(player)
+    local e = ESP.skeletons[player]
+    if e then
+        for _, l in e.lines do l:Destroy() end
+        ESP.skeletons[player] = nil
+    end
+end
+
+function ESP.update()
+    local cam = workspace.CurrentCamera
+    if not cam then return end
+
+    local useBox   = Settings.get("ESP", "Box")
+    local useSkel  = Settings.get("ESP", "Skeleton")
+    local useWall  = Settings.get("ESP", "Wall")
+    local showName = Settings.get("ESP", "Name")
+    local showDist = Settings.get("ESP", "Distance")
+    local showHP   = Settings.get("ESP", "Health")
+    local teamCheck= Settings.get("ESP", "TeamCheck")
+    local maxDist  = Settings.get("ESP", "MaxDistance")
+    local colorVis = Settings.get("ESP", "BoxColorVisible")
+    local colorWall= Settings.get("ESP", "BoxColorWall")
+    local colorSkel= Settings.get("ESP", "SkeletonColor")
+
+    local alive = {}
+
+    for _, player in Players:GetPlayers() do
+        if not Utils.isEnemy(player, teamCheck) then continue end
+        local char, hum = Utils.getCharacter(player)
+        if not char or not hum then continue end
+
+        local root = hum.RootPart
+            or char:FindFirstChild("Torso")
+            or char:FindFirstChild("HumanoidRootPart")
+        if not root or not root:IsA("BasePart") then continue end
+
+        local dist = (cam.CFrame.Position - root.Position).Magnitude
+        if dist > maxDist then continue end
+
+        local sp = Utils.worldToScreen(root.Position)
+        if not sp then continue end
+
+        alive[player] = true
+        local visible = Utils.isVisible(char, root)
+        local boxColor = (visible or not useWall) and colorVis or colorWall
+
+        -- BOX ESP
+        if useBox then
+            local e = ensureBox(player)
+            local top, bottom = math.huge, -math.huge
+            local left, right = math.huge, -math.huge
+
+            for _, part in char:GetDescendants() do
+                if part:IsA("BasePart") then
+                    local p1 = Utils.worldToScreen(part.Position + Vector3.new(0, part.Size.Y / 2, 0))
+                    local p2 = Utils.worldToScreen(part.Position - Vector3.new(0, part.Size.Y / 2, 0))
+                    if p1 and p2 then
+                        top    = math.min(top, p1.Y)
+                        bottom = math.max(bottom, p2.Y)
+                        left   = math.min(left, p1.X - 8)
+                        right  = math.max(right, p1.X + 8)
+                    end
+                end
+            end
+
+            if top < bottom and left < right then
+                e.container.Visible  = true
+                e.container.Position = UDim2.new(0, left, 0, top)
+                e.container.Size     = UDim2.new(0, math.max(right - left, 4), 0, math.max(bottom - top, 4))
+                e.stroke.Color = boxColor
+                e.nameLbl.Text = showName and player.Name or ""
+                e.distLbl.Text = showDist and string.format("%dm", math.floor(dist)) or ""
+                e.hpBg.Visible = showHP
+                e.hpFill.Size  = UDim2.new(1, 0, Utils.clamp(hum.Health / math.max(hum.MaxHealth, 1), 0, 1), 0)
+            else
+                e.container.Visible = false
+            end
+        elseif ESP.boxes[player] then
+            clearBox(player)
+        end
+
+        -- SKELETON ESP
+        if useSkel then
+            local rigType = char:FindFirstChild("UpperTorso") and "R15" or "R6"
+            local e = ensureSkeleton(player, rigType)
+
+            for i, joint in e.joints do
+                local a = char:FindFirstChild(joint[1])
+                local b = char:FindFirstChild(joint[2])
+                local line = e.lines[i]
+                if a and b and a:IsA("BasePart") and b:IsA("BasePart") then
+                    local sa = Utils.worldToScreen(a.Position)
+                    local sb = Utils.worldToScreen(b.Position)
+                    if sa and sb then
+                        local delta = sb - sa
+                        local len   = delta.Magnitude
+                        local angle = math.atan2(delta.Y, delta.X)
+                        line.Visible   = true
+                        line.Position  = UDim2.new(0, sa.X, 0, sa.Y)
+                        line.Size      = UDim2.new(0, len, 0, 1.5)
+                        line.Rotation  = math.deg(angle)
+                        line.BackgroundColor3     = colorSkel
+                        line.BackgroundTransparency = visible and 0 or 0.4
+                    else
+                        line.Visible = false
+                    end
+                else
+                    line.Visible = false
+                end
+            end
+        elseif ESP.skeletons[player] then
+            clearSkeleton(player)
+        end
+    end
+
+    -- Limpeza
+    for p in ESP.boxes do
+        if not alive[p] then clearBox(p) end
+    end
+    for p in ESP.skeletons do
+        if not alive[p] then clearSkeleton(p) end
+    end
+end
+
+function ESP.destroy()
+    if ESP.conn then ESP.conn:Disconnect() ESP.conn = nil end
+    if ESP.gui  then ESP.gui:Destroy()      ESP.gui  = nil end
+    ESP.boxes, ESP.skeletons = {}, {}
+end
